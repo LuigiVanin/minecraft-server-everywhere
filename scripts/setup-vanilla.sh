@@ -1,9 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 
+# Script agnóstico de provedor. Tudo que é armazenamento (bucket de backup)
+# fica no storage.sh de cada provedor (aws/storage.sh, ...), que o cloud-init
+# grava em /opt/minecraft/storage.sh antes deste script rodar.
+#
 # Este arquivo é renderizado pelo templatefile() do Terraform:
 # variáveis bash com chaves precisam de dois cifrões (veja JAVA_MAJOR).
-BUCKET_NAME="${bucket_name}"
+STORAGE=/opt/minecraft/storage.sh
 JAVA_MEM="${java_mem}"
 MINECRAFT_VERSION="${minecraft_version}"
 
@@ -11,17 +15,14 @@ export DEBIAN_FRONTEND=noninteractive
 # No primeiro boot o unattended-upgrades costuma segurar o lock do apt
 APT_GET="apt-get -o DPkg::Lock::Timeout=300"
 
-# 1. Instala dependências (incluindo unzip para a AWS CLI v2)
+# 1. Instala dependências
 $APT_GET update -y
-$APT_GET install -y curl jq screen unzip
+$APT_GET install -y curl jq screen
 
-# 2. Instala a AWS CLI v2 oficial (fica em /usr/local/bin/aws)
-curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
-unzip -q /tmp/awscliv2.zip -d /tmp
-/tmp/aws/install
-rm -rf /tmp/aws /tmp/awscliv2.zip
+# 2. Instala as ferramentas de armazenamento do provedor (ex.: AWS CLI)
+"$STORAGE" install
 
-# 3. Cria swap: no t3.micro (1 GiB) a JVM + SO passam da RAM física
+# 3. Cria swap: no tamanho micro (1 GiB) a JVM + SO passam da RAM física
 if [ ! -f /swapfile ]; then
   fallocate -l 2G /swapfile
   chmod 600 /swapfile
@@ -53,10 +54,20 @@ cd /opt/minecraft
 curl -fsSL "$SERVER_JAR_URL" -o server.jar
 echo "eula=true" > eula.txt
 
-# 7. Restaura o mapa e configurações do S3 (se já existir backup anterior)
-/usr/local/bin/aws s3 sync "s3://$BUCKET_NAME/backup/" /opt/minecraft/ || true
+# 7. Restaura o mapa e configurações do bucket (se já existir backup anterior)
+"$STORAGE" restore /opt/minecraft/ || true
 
-# 8. Cria o start.sh (memória da JVM vem de local.jvm_memory no main.tf)
+# Modo offline: aceita contas fora dos servidores da Mojang (contas de teste).
+# Roda depois do restore para o server.properties do backup não desfazer isso;
+# no primeiro boot o arquivo ainda não existe e o servidor completa o resto.
+touch server.properties
+if grep -q '^online-mode=' server.properties; then
+  sed -i 's/^online-mode=.*/online-mode=false/' server.properties
+else
+  echo 'online-mode=false' >> server.properties
+fi
+
+# 8. Cria o start.sh (memória da JVM vem do instance_size, no locals.tf do provedor)
 
 cat << EOF > /opt/minecraft/start.sh
 #!/bin/bash
@@ -79,15 +90,10 @@ exit 1
 EOF
 chmod +x /opt/minecraft/stop.sh
 
-# 10. Script de backup
-cat << EOF > /opt/minecraft/backup.sh
+# 10. Script de backup: grava o mundo em disco e entrega o envio ao storage.sh
+cat << 'EOF' > /opt/minecraft/backup.sh
 #!/bin/bash
-BUCKET_NAME="$BUCKET_NAME"
-EOF
-cat << 'EOF' >> /opt/minecraft/backup.sh
 set -euo pipefail
-# O cron roda com PATH=/usr/bin:/bin e a AWS CLI v2 fica em /usr/local/bin
-export PATH="/usr/local/bin:/usr/bin:/bin"
 LOG=/opt/minecraft/logs/latest.log
 
 # Evita dois backups ao mesmo tempo (cron + parada do serviço)
@@ -113,13 +119,7 @@ if screen -list | grep '\.minecraft[[:space:]]' >/dev/null; then
   [ "$SAVED" = true ] || echo "Aviso: save-all não confirmou em 120s, sincronizando mesmo assim" >&2
 fi
 
-aws s3 sync /opt/minecraft/ "s3://$BUCKET_NAME/backup/" \
-  --exclude "server.jar" \
-  --exclude "*.sh" \
-  --exclude "cache/*" \
-  --exclude "logs/*" \
-  --exclude "libraries/*" \
-  --exclude "versions/*"
+/opt/minecraft/storage.sh backup /opt/minecraft/
 EOF
 chmod +x /opt/minecraft/backup.sh
 
@@ -138,7 +138,7 @@ WorkingDirectory=/opt/minecraft
 ExecStart=/usr/bin/screen -DmS minecraft /opt/minecraft/start.sh
 ExecStop=/opt/minecraft/stop.sh
 ExecStopPost=/opt/minecraft/backup.sh
-# Tempo para o "stop" salvar o mundo e depois para o backup subir pro S3
+# Tempo para o "stop" salvar o mundo e depois para o backup subir pro bucket
 TimeoutStopSec=300
 Restart=on-failure
 RestartSec=10
