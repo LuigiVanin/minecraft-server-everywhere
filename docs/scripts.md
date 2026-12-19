@@ -40,6 +40,8 @@ de template, o valor do Terraform é substituído sem aviso.
 | ------------------- | --------------------- | -------------------------------------------- |
 | `java_mem`          | `-Xms1G -Xmx1400M`    | Flags de memória no `start.sh`               |
 | `minecraft_version` | `latest` ou `1.21.4`  | Versão a instalar; `latest` = última estável |
+| `rcon_enabled`      | `true` ou `false`     | Liga ou desliga o RCON no `server.properties` |
+| `rcon_password`     | 32 letras e números   | Senha do RCON; vazia com o RCON desligado    |
 
 **Pré-condições:**
 
@@ -54,7 +56,7 @@ de template, o valor do Terraform é substituído sem aviso.
 | ------------------------------------- | ------------------------------------------------------------------------- |
 | `/opt/minecraft/server.jar`           | O servidor baixado                                                        |
 | `/opt/minecraft/eula.txt`             | `eula=true`                                                               |
-| `/opt/minecraft/server.properties`    | Com `online-mode=false` garantido (o resto é preenchido pelo servidor)    |
+| `/opt/minecraft/server.properties`    | Com `online-mode=false` e o RCON (`enable-rcon`, `rcon.port=25575`, `rcon.password`) garantidos; o resto é preenchido pelo servidor |
 | `/opt/minecraft/start.sh`             | `java <java_mem> -XX:+UseG1GC -jar server.jar nogui`                      |
 | `/opt/minecraft/stop.sh`              | Manda `stop` ao console e espera até 180 s o servidor encerrar            |
 | `/opt/minecraft/backup.sh`            | Salva o mundo em disco e chama `storage.sh backup`                        |
@@ -71,8 +73,9 @@ de template, o valor do Terraform é substituído sem aviso.
 5. Instala o OpenJDK exigido pela versão.
 6. Baixa o `server.jar` e aceita a EULA.
 7. `storage.sh restore /opt/minecraft/` (falha tolerada: no primeiro deploy o bucket está vazio).
-8. Força `online-mode=false`. Isso vem **depois** do restore, senão o `server.properties`
-   do backup desfaria a configuração.
+8. `configure_properties`: força `online-mode=false` e, com `rcon_enabled`, `enable-rcon=true`,
+   `rcon.port=25575` e `rcon.password`; sem ele, `enable-rcon=false`. Isso vem **depois** do
+   restore, senão o `server.properties` do backup desfaria a configuração.
 9. Gera `start.sh`, `stop.sh` e `backup.sh`; ajusta o dono de `/opt/minecraft` para `ubuntu`.
 10. Cria e inicia o `minecraft.service`.
 11. Agenda o backup no cron.
@@ -100,7 +103,7 @@ um backup.
 ### Adicionando um tipo de servidor (ex.: Fabric)
 
 1. Crie `scripts/setup-<tipo>.sh` seguindo a interface acima: mesmas variáveis de template,
-   mesmos arquivos gerados, chamadas ao `storage.sh` e passo do `online-mode`.
+   mesmos arquivos gerados, chamadas ao `storage.sh` e `configure_properties` (`online-mode` e RCON).
 2. Em **todos** os provedores:
    - acrescente o valor na validação de `minecraft_server` em `variables.tf`;
    - acrescente o mapeamento em `local.setup_scripts` no `locals.tf`.

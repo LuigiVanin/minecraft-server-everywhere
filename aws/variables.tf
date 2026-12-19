@@ -43,3 +43,9 @@ variable "instance_state" {
     error_message = "O valor deve ser 'running' ou 'stopped'."
   }
 }
+
+variable "rcon_enabled" {
+  description = "Habilita o RCON (porta 25575) para mandar comandos ao servidor sem SSH"
+  type        = bool
+  default     = true
+}

@@ -3,5 +3,6 @@ terraform.tfstate
 terraform.tfstate.backup
 .terraform/
 .ssh/
+.secrets/
 
 .terraform.tfstate.lock.info

@@ -14,7 +14,7 @@ Veja também:
 
 ### Variáveis (entrada)
 
-Todo provedor declara **exatamente** estas quatro variáveis, com os mesmos nomes, tipos,
+Todo provedor declara **exatamente** estas cinco variáveis, com os mesmos nomes, tipos,
 defaults, validações e mensagens de erro. O `variables.tf` deve ser idêntico entre as pastas.
 
 | Variável            | Tipo   | Default    | Valores aceitos                              | Efeito                                         |
@@ -23,6 +23,7 @@ defaults, validações e mensagens de erro. O `variables.tf` deve ser idêntico 
 | `minecraft_version` | string | `latest`   | `latest` ou `X.Y` / `X.Y.Z` (ex.: `1.21.4`)  | Versão instalada pelo script de setup          |
 | `minecraft_server`  | string | `paper-mc` | `paper-mc`, `vanilla`                        | Qual script de `scripts/` vira o setup         |
 | `instance_state`    | string | `running`  | `running`, `stopped`                         | Liga ou desliga a **mesma** máquina            |
+| `rcon_enabled`      | bool   | `true`     | `true`, `false`                              | Liga o RCON (porta 25575, senha gerada no `apply`) |
 
 Variáveis específicas de um provedor (região, projeto etc.) ficam no `providers.tf`
 daquele provedor, não em `variables.tf`, para não quebrar a interface comum. Conta e
@@ -115,7 +116,7 @@ Cuidados:
   O valor deve ser 'micro', 'small', 'medium' ou 'large'.
   ```
 
-- **`instance_size`, `minecraft_server` e `minecraft_version` recriam a máquina.** O mundo é
+- **`instance_size`, `minecraft_server`, `minecraft_version` e `rcon_enabled` recriam a máquina.** O mundo é
   salvo no bucket antes e restaurado depois (veja o [ciclo de vida](./estrutura.md#ciclo-de-vida)).
   Confira no `plan` se aparece `must be replaced`. Só o `instance_state` liga e desliga sem
   recriar.
@@ -124,7 +125,8 @@ Cuidados:
 
 | Output      | Conteúdo                                                        |
 | ----------- | --------------------------------------------------------------- |
-| `public_ip` | IP público da máquina: SSH na porta 22, Minecraft na porta 25565 |
+| `public_ip` | IP público da máquina: SSH na porta 22, Minecraft na porta 25565, RCON na 25575 |
+| `rcon_password` | Senha do RCON (`sensitive`); `null` com `rcon_enabled = false` |
 
 ### Tamanhos de máquina
 
@@ -152,10 +154,11 @@ processo passar da RAM, o kernel mata o Java (OOM killer) ou o servidor trava no
 | Máquina                | Ubuntu 24.04 LTS x86_64, IP público, usuário `ubuntu`, cloud-init habilitado                 | `aws_instance` + `data.aws_ami`                            |
 | Liga/desliga           | `instance_state` para/liga a mesma máquina, sem recriar                                      | `aws_ec2_instance_state`                                   |
 | Recriar ao mudar setup | Mudança no `user_data` recria a máquina                                                      | `user_data_replace_on_change = true`                       |
-| Firewall               | Entrada TCP 22 e 25565; saída liberada (downloads e bucket)                                  | `aws_security_group`                                       |
+| Firewall               | Entrada TCP 22 e 25565, e 25575 só com `rcon_enabled`; saída liberada (downloads e bucket)  | `aws_security_group` (`dynamic "ingress"` para o RCON)     |
 | Bucket                 | Nome gerado e único por deploy; armazena `backup/`; **sem** `force_destroy`                  | `aws_s3_bucket` (`bucket_prefix`)                          |
 | Identidade da máquina  | A máquina acessa o bucket sem credenciais fixas (listar, ler, gravar, apagar objetos)        | `aws_iam_role` + `aws_iam_role_policy` + instance profile  |
 | Chave SSH              | `tls_private_key` RSA 4096; privada salva em `<provedor>/.ssh/minecraft-server-key.pem` (0400) | `ssh.tf` + `aws_key_pair`                                 |
+| Senha RCON             | `random_password` (32, sem especiais), sempre no state; salva em `<provedor>/.secrets/rcon-password` (0400) só com `rcon_enabled` | `rcon.tf` (igual em todos os provedores) |
 
 Fora o bucket, os nomes dos recursos são fixos (ex.: `minecraft-server-key`,
 `minecraft-server-ec2-role`), então cabe **um deploy por conta e região**.
@@ -182,6 +185,8 @@ user_data = "#cloud-config\n${yamlencode({
       content     = base64encode(templatefile(local.setup_script, {
         java_mem          = local.java_mem
         minecraft_version = var.minecraft_version
+        rcon_enabled      = var.rcon_enabled
+        rcon_password     = var.rcon_enabled ? random_password.rcon.result : ""
       }))
     },
   ]
@@ -197,7 +202,8 @@ Regras:
   texto puro, os acentos dos scripts quebram o cloud-init (`unacceptable character` ao ler
   o YAML). Não use o data source `cloudinit_config`: ele marca as partes como `7bit` e
   tem o mesmo problema.
-- **O setup recebe só `java_mem` e `minecraft_version`.** Tudo que é do provedor vai para
+- **O setup recebe só `java_mem`, `minecraft_version`, `rcon_enabled` e `rcon_password`.**
+  Com o RCON desligado a senha vai vazia, para não ficar no `user_data`. Tudo que é do provedor vai para
   o `storage.sh`.
 - O script de setup é escolhido por `minecraft_server`:
 
@@ -222,16 +228,17 @@ Todo provedor tem um `storage.sh` na raiz da pasta, com a interface
 
 | Arquivo        | Conteúdo                                                                                  |
 | -------------- | ----------------------------------------------------------------------------------------- |
-| `terraform.tf` | Terraform `>= 1.9.0`; providers `aws ~> 6.0`, `tls ~> 4.0`, `local ~> 2.5`                 |
+| `terraform.tf` | Terraform `>= 1.9.0`; providers `aws ~> 6.0`, `tls ~> 4.0`, `local ~> 2.5`, `random ~> 3.6` |
 | `providers.tf` | Só `region = "us-east-1"`: conta e credenciais vêm da AWS CLI de quem roda o Terraform   |
-| `variables.tf` | As 4 variáveis padrão                                                                     |
+| `variables.tf` | As 5 variáveis padrão                                                                     |
 | `locals.tf`    | `instance_sizes` (`t3.*`), `java_mem`, `setup_script`, `user_data`                        |
 | `main.tf`      | `data.aws_ami.ubuntu` (Ubuntu 24.04 da Canonical), `aws_instance`, `aws_ec2_instance_state` |
-| `network.tf`   | `aws_security_group`: 22 e 25565 abertas para `0.0.0.0/0`                                 |
+| `network.tf`   | `aws_security_group`: 22 e 25565 abertas para `0.0.0.0/0`; 25575 só com `rcon_enabled`    |
 | `iam.tf`       | Role com `s3:ListBucket` no bucket e `s3:GetObject/PutObject/DeleteObject` em `bucket/*`  |
 | `storage.tf`   | `aws_s3_bucket` com `bucket_prefix = "minecraft-server-"` (nome único gerado pela AWS)    |
 | `ssh.tf`       | `tls_private_key`, `local_sensitive_file` (`.ssh/`), `aws_key_pair`                       |
-| `outputs.tf`   | `public_ip`                                                                               |
+| `rcon.tf`      | `random_password`, `local_sensitive_file` (`.secrets/`, só com `rcon_enabled`)            |
+| `outputs.tf`   | `public_ip`, `rcon_password` (`sensitive`)                                                |
 | `storage.sh`   | AWS CLI v2 + `aws s3 sync` em `s3://<bucket>/backup/`                                     |
 
 Detalhes da AWS:

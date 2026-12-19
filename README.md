@@ -3,7 +3,7 @@
 Suba o seu próprio servidor de **Minecraft: Java Edition** na nuvem com um
 `terraform apply`, e desligue quando ninguém estiver jogando para não pagar à toa.
 
-O projeto cria a máquina, o firewall, o acesso SSH e um bucket de backup, e instala o
+O projeto cria a máquina, o firewall, o acesso SSH e RCON e um bucket de backup, e instala o
 servidor (PaperMC ou vanilla) sozinho no primeiro boot. O mundo é salvo no bucket a cada
 30 minutos e sempre que a máquina desliga, então dá para parar, ligar, trocar o tamanho
 da máquina ou recriar tudo sem perder o progresso.
@@ -91,6 +91,7 @@ Todos os provedores aceitam as mesmas variáveis ([docs/provedores.md](docs/prov
 | `minecraft_version` | `latest`   | `latest` ou uma versão, ex.: `1.21.4` | Versão do Minecraft                         |
 | `minecraft_server`  | `paper-mc` | `paper-mc`, `vanilla`                | PaperMC (plugins, mais leve) ou o oficial da Mojang |
 | `instance_state`    | `running`  | `running`, `stopped`                 | Liga ou desliga a máquina                    |
+| `rcon_enabled`      | `true`     | `true`, `false`                      | Liga o [RCON](#rcon-comandos-sem-ssh) na porta 25575 |
 
 Passe os valores com `-var`:
 
@@ -127,7 +128,7 @@ Com a máquina parada você não paga pela máquina, só pelo disco e pelo bucke
 | Mudança                                                 | Efeito                                              |
 | ------------------------------------------------------- | --------------------------------------------------- |
 | `instance_state`                                        | Só liga/desliga; nada é recriado                    |
-| `instance_size`, `minecraft_server`, `minecraft_version` | **Recria a máquina**                               |
+| `instance_size`, `minecraft_server`, `minecraft_version`, `rcon_enabled` | **Recria a máquina**              |
 | Editar `scripts/*.sh` ou `<provedor>/storage.sh`        | **Recria a máquina** no próximo `apply`, qualquer que seja |
 
 A recriação é segura para o mundo: a máquina antiga faz backup ao desligar e a nova o
@@ -167,8 +168,8 @@ sudo systemctl status minecraft
 # Log do servidor em tempo real (Ctrl+C só sai do tail, não para o servidor)
 tail -f /opt/minecraft/logs/latest.log
 
-# Confirma que a porta 25565 está escutando
-ss -tulpn | grep 25565
+# Confirma que as portas 25565 (jogo) e 25575 (RCON) estão escutando
+ss -tulpn | grep -E '25565|25575'
 
 # Backups: log do cron e backup manual
 tail -n 20 /opt/minecraft/logs/backup.log
@@ -199,6 +200,36 @@ op <jogador>                 # dá permissão de operador
 list                         # jogadores online
 save-all                     # grava o mundo em disco agora
 ```
+
+### RCON (comandos sem SSH)
+
+O RCON manda comandos do console pela rede, sem SSH. Vem ligado (`rcon_enabled = true`),
+na porta **25575**, com uma senha de 32 caracteres gerada no `apply`. De dentro de `aws/`:
+
+```bash
+cat .secrets/rcon-password            # a senha, salva no apply (fora do git)
+terraform output -raw rcon_password   # a mesma senha, pelo output
+```
+
+Quem vai mandar comandos precisa de um cliente RCON, por conta de cada um, e do IP e da
+senha, que você repassa. Com o [`rcon-cli`](https://github.com/itzg/rcon-cli/releases)
+(a versão 1.10.0 só tem builds para Linux e macOS; no Windows, use o WSL2):
+
+```bash
+rcon-cli --host <ip> --port 25575 --password '<senha>' list   # um comando
+rcon-cli --host <ip> --port 25575 --password '<senha>'        # sessão interativa
+```
+
+> **O RCON não tem criptografia** e não limita tentativas de senha, e a porta fica aberta
+> para a internet. Quem tiver a senha tem o console do servidor (não a máquina). Para
+> desligar: `terraform apply -var rcon_enabled=false`. Isso fecha a porta, apaga
+> `.secrets/rcon-password` e **recria a máquina**. A senha continua a mesma ao religar.
+> Para manter desligado, fixe `rcon_enabled = false` no `terraform.tfvars`: um `apply` sem
+> ele volta ao default `true`, reabre a porta e recria a máquina de novo.
+
+Num deploy anterior ao RCON, rode `terraform init` antes do `plan` (para baixar o provider
+`random`). O primeiro `apply` com o RCON **recria a máquina** (com backup e restore do
+mundo, como em qualquer recriação) e o IP muda.
 
 ### Modo offline e whitelist
 

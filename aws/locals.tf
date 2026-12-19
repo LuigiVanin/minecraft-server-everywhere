@@ -40,6 +40,9 @@ locals {
         content = base64encode(templatefile(local.setup_script, {
           java_mem          = local.java_mem
           minecraft_version = var.minecraft_version
+          rcon_enabled      = var.rcon_enabled
+          # Com o RCON desligado a senha nem chega na máquina (user_data)
+          rcon_password = var.rcon_enabled ? random_password.rcon.result : ""
         }))
       },
     ]

@@ -10,6 +10,8 @@ set -euo pipefail
 STORAGE=/opt/minecraft/storage.sh
 JAVA_MEM="${java_mem}"
 MINECRAFT_VERSION="${minecraft_version}"
+RCON_ENABLED="${rcon_enabled}"
+RCON_PASSWORD="${rcon_password}"
 
 export DEBIAN_FRONTEND=noninteractive
 # No primeiro boot o unattended-upgrades costuma segurar o lock do apt
@@ -75,15 +77,35 @@ echo "eula=true" > eula.txt
 # 7. Restaura o mapa e configurações do bucket (se já existir backup anterior)
 "$STORAGE" restore /opt/minecraft/ || true
 
-# Modo offline: aceita contas fora dos servidores da Mojang (contas de teste).
-# Roda depois do restore para o server.properties do backup não desfazer isso;
-# no primeiro boot o arquivo ainda não existe e o servidor completa o resto.
-touch server.properties
-if grep -q '^online-mode=' server.properties; then
-  sed -i 's/^online-mode=.*/online-mode=false/' server.properties
-else
-  echo 'online-mode=false' >> server.properties
-fi
+# Propriedades forçadas no server.properties. Roda depois do restore para o
+# server.properties do backup não desfazer isso; no primeiro boot o arquivo
+# ainda não existe e o servidor completa o resto.
+#  - online-mode=false: aceita contas fora dos servidores da Mojang (contas de teste)
+#  - RCON: ligado com a senha do apply, ou desligado (rcon_enabled=false), para
+#    um backup feito com o RCON ligado não religá-lo
+
+# Grava chave=valor no server.properties: substitui a linha ou acrescenta
+set_prop() {
+  if grep -q "^$1=" server.properties; then
+    sed -i "s|^$1=.*|$1=$2|" server.properties
+  else
+    echo "$1=$2" >> server.properties
+  fi
+}
+
+configure_properties() {
+  touch server.properties
+  set_prop online-mode false
+  if [ "$RCON_ENABLED" = true ]; then
+    set_prop enable-rcon true
+    set_prop rcon.port 25575
+    set_prop rcon.password "$RCON_PASSWORD"
+  else
+    set_prop enable-rcon false
+  fi
+}
+
+configure_properties
 
 # 8. Cria o start.sh (memória da JVM vem do instance_size, no locals.tf do provedor)
 

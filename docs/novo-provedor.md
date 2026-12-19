@@ -14,16 +14,17 @@ A AWS (`aws/`) é a implementação de referência. Na dúvida, copie dela.
 
 ```
 <provedor>/
-├── terraform.tf    # required_version >= 1.9.0 + providers do provedor, tls e local
+├── terraform.tf    # required_version >= 1.9.0 + providers do provedor, tls, local e random
 ├── providers.tf    # configuração do provider (região); conta/credenciais vêm da CLI
 ├── variables.tf    # CÓPIA EXATA de aws/variables.tf
 ├── locals.tf       # tamanhos → tipo de máquina, java_mem, setup_script, user_data
 ├── main.tf         # imagem, máquina, liga/desliga
-├── network.tf      # firewall: entrada TCP 22 e 25565
+├── network.tf      # firewall: entrada TCP 22 e 25565; 25575 só com rcon_enabled
 ├── iam.tf          # identidade da máquina com acesso ao bucket
 ├── storage.tf      # bucket (sem force_destroy)
 ├── ssh.tf          # chave SSH
-├── outputs.tf      # public_ip
+├── rcon.tf         # CÓPIA EXATA de aws/rcon.tf (senha do RCON)
+├── outputs.tf      # public_ip, rcon_password
 └── storage.sh      # install | restore <dir> | backup <dir>
 ```
 
@@ -33,18 +34,20 @@ Não crie módulos compartilhados nem referencie arquivos de outra pasta de prov
 ### 2. `terraform.tf` e `providers.tf`
 
 Declare só os providers que esse projeto usa: o da nuvem, mais `tls` e `local` para a
-chave SSH. Quem usa só esse provedor não pode precisar de nada de outra nuvem.
+chave SSH e `random` para a senha do RCON. Quem usa só esse provedor não pode precisar de nada de outra nuvem.
 
 ### 3. `variables.tf`
 
-Copie `aws/variables.tf` sem mudanças. As quatro variáveis, defaults e validações são a
+Copie `aws/variables.tf` e `aws/rcon.tf` sem mudanças (o `rcon.tf` não depende de nuvem).
+As cinco variáveis, defaults e validações são a
 interface comum ([provedores.md](./provedores.md#variáveis-entrada)).
 
 ### 4. `locals.tf`
 
 - Mapeie cada `instance_size` para o tipo de máquina do provedor **com a RAM da tabela**
   (1, 2, 4 e 8 GiB) e mantenha `xms`/`xmx` iguais aos da AWS.
-- Copie `java_mem`, `setup_scripts`, `setup_script` e o `user_data` da AWS, trocando só
+- Copie `java_mem`, `setup_scripts`, `setup_script` e o `user_data` da AWS (com
+  `rcon_enabled` e `rcon_password` no `templatefile` do setup), trocando só
   as variáveis de template do `storage.sh`
   ([provedores.md](./provedores.md#user_data)).
 
@@ -58,6 +61,7 @@ interface comum ([provedores.md](./provedores.md#variáveis-entrada)).
 | Não recriar quando sai imagem nova          | `ignore_changes` no campo da imagem                                                            |
 | `instance_state` liga/desliga sem recriar   | Recurso ou atributo de estado do provedor                                                      |
 | IP público                                  | IP efêmero basta (o output `public_ip` mostra o atual)                                         |
+| RCON                                        | Regra de firewall TCP 25575 de `0.0.0.0/0` só com `var.rcon_enabled`; output `rcon_password` igual ao da AWS |
 | Acesso ao bucket sem credenciais fixas      | Identidade da máquina com permissão de listar, ler, gravar e apagar objetos no bucket          |
 | SSH com usuário `ubuntu`                    | Chave pública do `tls_private_key` registrada para o usuário `ubuntu`                          |
 | Bucket com nome único                       | Gere o nome na criação (prefixo do provedor ou `random_id`); guarde no state                   |
@@ -82,7 +86,8 @@ terraform plan
 
 Confira:
 
-- [ ] O `.terraform.lock.hcl` lista só providers desse provedor, mais `tls` e `local`.
+- [ ] O `.terraform.lock.hcl` lista só providers desse provedor, mais `tls`, `local` e `random`.
+- [ ] `terraform plan -var rcon_enabled=false` não tem a regra da 25575 nem o `.secrets/rcon-password`.
 - [ ] `variables.tf` idêntico ao da AWS (`diff aws/variables.tf <provedor>/variables.tf`).
 - [ ] `terraform plan -var instance_size=huge` falha com a mensagem da validação.
 - [ ] Depois do `apply`, na máquina: `cloud-init status --long` mostra `status: done` e
