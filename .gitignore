@@ -1,8 +1,12 @@
 *.pem
 terraform.tfstate
 terraform.tfstate.backup
+terraform.tfstate.d/
 .terraform/
 .ssh/
 .secrets/
 
 .terraform.tfstate.lock.info
+
+terraform.tfstate
+terraform.tfstate.backup

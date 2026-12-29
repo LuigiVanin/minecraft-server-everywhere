@@ -4,7 +4,7 @@ Suba o seu próprio servidor de **Minecraft: Java Edition** na nuvem com um
 `terraform apply`, e desligue quando ninguém estiver jogando para não pagar à toa.
 
 O projeto cria a máquina, o firewall, o acesso SSH e RCON e um bucket de backup, e instala o
-servidor (PaperMC ou vanilla) sozinho no primeiro boot. O mundo é salvo no bucket a cada
+servidor (PaperMC, vanilla ou NeoForge) sozinho no primeiro boot. O mundo é salvo no bucket a cada
 30 minutos e sempre que a máquina desliga, então dá para parar, ligar, trocar o tamanho
 da máquina ou recriar tudo sem perder o progresso.
 
@@ -42,8 +42,8 @@ logada no terminal**.
    ```
 
 A região é `us-east-1`, definida em [`aws/providers.tf`](aws/providers.tf). O bucket de
-backup ganha um nome único gerado pela AWS (`minecraft-server-<sufixo>`). Os outros
-recursos têm nomes fixos, então cabe um servidor por conta e região.
+backup ganha um nome único gerado pela AWS (`minecraft-server-<sufixo>`). Para ter
+mais de um servidor na mesma conta, use [workspaces](#mais-de-um-servidor-workspaces).
 
 ## Como rodar
 
@@ -89,7 +89,7 @@ Todos os provedores aceitam as mesmas variáveis ([docs/provedores.md](docs/prov
 | ------------------- | ---------- | ------------------------------------ | -------------------------------------------- |
 | `instance_size`     | `small`    | `micro`, `small`, `medium`, `large`  | Tamanho da máquina (1, 2, 4 ou 8 GiB de RAM) |
 | `minecraft_version` | `latest`   | `latest` ou uma versão, ex.: `1.21.4` | Versão do Minecraft                         |
-| `minecraft_server`  | `paper-mc` | `paper-mc`, `vanilla`                | PaperMC (plugins, mais leve) ou o oficial da Mojang |
+| `minecraft_server`  | `paper-mc` | `paper-mc`, `vanilla`, `neoforge`    | PaperMC (plugins, mais leve), o oficial da Mojang ou NeoForge (mods) |
 | `instance_state`    | `running`  | `running`, `stopped`                 | Liga ou desliga a máquina                    |
 | `rcon_enabled`      | `true`     | `true`, `false`                      | Liga o [RCON](#rcon-comandos-sem-ssh) na porta 25575 |
 
@@ -135,6 +135,39 @@ A recriação é segura para o mundo: a máquina antiga faz backup ao desligar e
 restaura. O IP muda. Sempre confira no `terraform plan` se aparece
 `aws_instance.minecraft_server must be replaced`.
 
+## Mais de um servidor (workspaces)
+
+Cada workspace do Terraform é um servidor independente: máquina, bucket, chave SSH, senha
+do RCON e state próprios. O nome do workspace entra em todos os nomes:
+
+| Item          | Workspace `default` (nomes originais) | Workspace `create`               |
+| ------------- | ------------------------------------- | -------------------------------- |
+| Recursos      | `minecraft-server-*`                  | `minecraft-server-create-*`      |
+| Bucket        | `minecraft-server-<sufixo>`           | `minecraft-server-create-<sufixo>` |
+| Chave SSH     | `.ssh/minecraft-server-key.pem`       | `.ssh/create-key.pem`            |
+| Senha do RCON | `.secrets/rcon-password`              | `.secrets/create-rcon-password`  |
+
+```bash
+terraform workspace new create      # cria o workspace e já entra nele
+terraform apply -var minecraft_server=neoforge -var minecraft_version=1.21.1 -var instance_size=large
+
+terraform workspace show            # em qual servidor estou? confira antes de todo apply
+terraform workspace select default  # volta para o primeiro servidor
+```
+
+O nome aceita até 19 caracteres: letras minúsculas, números e hífens. O
+`terraform.tfvars` vale para **todos** os workspaces; para fixar valores de um só, use um
+arquivo por servidor (`terraform apply -var-file=create.tfvars`).
+
+> Rodar o `apply` de um servidor com outro workspace selecionado **recria o servidor
+> errado**. Num workspace novo, o plano deve mostrar `0 to change, 0 to destroy`.
+
+### Mods (NeoForge)
+
+`minecraft_server=neoforge` instala só o NeoForge, sem nenhum mod. Copie os `.jar` para
+`/opt/minecraft/mods` e reinicie com `sudo systemctl restart minecraft`. Os mods entram no
+backup.
+
 ## Acessando a máquina
 
 A chave SSH é gerada no `apply` e fica em `aws/.ssh/minecraft-server-key.pem`. De dentro
@@ -143,6 +176,9 @@ de `aws/`:
 ```bash
 ssh -i ./.ssh/minecraft-server-key.pem ubuntu@$(terraform output -raw public_ip)
 ```
+
+Em outro workspace a chave tem outro nome: `terraform output -raw ssh_command` mostra o
+comando pronto.
 
 > Se o SSH ficar parado em `Connecting to ...` sem resposta, confira o IP: um IP errado
 > (ou antigo, de antes de um stop/start) não responde nada. Chave errada dá

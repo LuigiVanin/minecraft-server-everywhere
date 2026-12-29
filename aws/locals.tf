@@ -1,4 +1,12 @@
 locals {
+  # Cada workspace é um servidor independente, com o nome do workspace em todos
+  # os recursos e arquivos. O "default" mantém os nomes originais, sem sufixo:
+  # mudá-los recriaria o servidor que já existe.
+  is_default_workspace = terraform.workspace == "default"
+  name_prefix          = local.is_default_workspace ? "minecraft-server" : "minecraft-server-${terraform.workspace}"
+  ssh_key_file         = local.is_default_workspace ? "minecraft-server-key.pem" : "${terraform.workspace}-key.pem"
+  rcon_password_file   = local.is_default_workspace ? "rcon-password" : "${terraform.workspace}-rcon-password"
+
   # Tradução de instance_size para a AWS, com a memória da JVM de cada tamanho.
   # Xmx fica abaixo da RAM total para sobrar espaço para o SO (~300-400 MB)
   # e para a memória da JVM fora do heap (metaspace, threads, buffers, GC).
@@ -16,6 +24,7 @@ locals {
   setup_scripts = {
     paper-mc = "setup.sh"
     vanilla  = "setup-vanilla.sh"
+    neoforge = "setup-neoforge.sh"
   }
   setup_script = "${path.module}/../scripts/${local.setup_scripts[var.minecraft_server]}"
 

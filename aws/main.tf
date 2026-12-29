@@ -34,12 +34,15 @@ resource "aws_instance" "minecraft_server" {
 
   # O data "aws_ami" usa most_recent: sem isso, toda AMI nova da Canonical
   # faria o proximo apply destruir e recriar a instancia.
+  # associate_public_ip_address: com a instancia parada ela fica sem IP publico
+  # e o provider le false; sem ignorar, ligar de volta (instance_state=running)
+  # recriaria a maquina.
   lifecycle {
-    ignore_changes = [ami]
+    ignore_changes = [ami, associate_public_ip_address]
   }
 
   tags = {
-    Name = "minecraft-server-test"
+    Name = "${local.name_prefix}-test"
     Env  = "test"
   }
 }

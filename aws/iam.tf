@@ -1,5 +1,5 @@
 resource "aws_iam_role" "minecraft_server" {
-  name = "minecraft-server-ec2-role"
+  name = "${local.name_prefix}-ec2-role"
 
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
@@ -44,6 +44,6 @@ resource "aws_iam_role_policy" "minecraft_s3_access" {
 
 # Conecta a Role à instância EC2
 resource "aws_iam_instance_profile" "minecraft_server" {
-  name = "minecraft-server-profile"
+  name = "${local.name_prefix}-profile"
   role = aws_iam_role.minecraft_server.name
 }

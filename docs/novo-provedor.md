@@ -24,7 +24,7 @@ A AWS (`aws/`) é a implementação de referência. Na dúvida, copie dela.
 ├── storage.tf      # bucket (sem force_destroy)
 ├── ssh.tf          # chave SSH
 ├── rcon.tf         # CÓPIA EXATA de aws/rcon.tf (senha do RCON)
-├── outputs.tf      # public_ip, rcon_password
+├── outputs.tf      # public_ip, ssh_command, rcon_password
 └── storage.sh      # install | restore <dir> | backup <dir>
 ```
 
@@ -46,6 +46,8 @@ interface comum ([provedores.md](./provedores.md#variáveis-entrada)).
 
 - Mapeie cada `instance_size` para o tipo de máquina do provedor **com a RAM da tabela**
   (1, 2, 4 e 8 GiB) e mantenha `xms`/`xmx` iguais aos da AWS.
+- Copie os nomes por workspace (`name_prefix`, `ssh_key_file`, `rcon_password_file`) e use
+  `name_prefix` no nome de todos os recursos.
 - Copie `java_mem`, `setup_scripts`, `setup_script` e o `user_data` da AWS (com
   `rcon_enabled` e `rcon_password` no `templatefile` do setup), trocando só
   as variáveis de template do `storage.sh`

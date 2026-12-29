@@ -23,13 +23,13 @@ variable "minecraft_version" {
 }
 
 variable "minecraft_server" {
-  description = "Servidor de Minecraft: paper-mc ou vanilla (oficial da Mojang)"
+  description = "Servidor de Minecraft: paper-mc, vanilla (oficial da Mojang) ou neoforge (mods)"
   type        = string
   default     = "paper-mc"
 
   validation {
-    condition     = contains(["paper-mc", "vanilla"], var.minecraft_server)
-    error_message = "O valor deve ser 'paper-mc' ou 'vanilla'."
+    condition     = contains(["paper-mc", "vanilla", "neoforge"], var.minecraft_server)
+    error_message = "O valor deve ser 'paper-mc', 'vanilla' ou 'neoforge'."
   }
 }
 

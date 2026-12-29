@@ -21,7 +21,7 @@ defaults, validações e mensagens de erro. O `variables.tf` deve ser idêntico 
 | ------------------- | ------ | ---------- | -------------------------------------------- | ---------------------------------------------- |
 | `instance_size`     | string | `small`    | `micro`, `small`, `medium`, `large`          | Tipo de máquina e memória da JVM               |
 | `minecraft_version` | string | `latest`   | `latest` ou `X.Y` / `X.Y.Z` (ex.: `1.21.4`)  | Versão instalada pelo script de setup          |
-| `minecraft_server`  | string | `paper-mc` | `paper-mc`, `vanilla`                        | Qual script de `scripts/` vira o setup         |
+| `minecraft_server`  | string | `paper-mc` | `paper-mc`, `vanilla`, `neoforge`            | Qual script de `scripts/` vira o setup         |
 | `instance_state`    | string | `running`  | `running`, `stopped`                         | Liga ou desliga a **mesma** máquina            |
 | `rcon_enabled`      | bool   | `true`     | `true`, `false`                              | Liga o RCON (porta 25575, senha gerada no `apply`) |
 
@@ -126,6 +126,7 @@ Cuidados:
 | Output      | Conteúdo                                                        |
 | ----------- | --------------------------------------------------------------- |
 | `public_ip` | IP público da máquina: SSH na porta 22, Minecraft na porta 25565, RCON na 25575 |
+| `ssh_command` | Comando de SSH do workspace atual, com a chave certa |
 | `rcon_password` | Senha do RCON (`sensitive`); `null` com `rcon_enabled = false` |
 
 ### Tamanhos de máquina
@@ -160,8 +161,11 @@ processo passar da RAM, o kernel mata o Java (OOM killer) ou o servidor trava no
 | Chave SSH              | `tls_private_key` RSA 4096; privada salva em `<provedor>/.ssh/minecraft-server-key.pem` (0400) | `ssh.tf` + `aws_key_pair`                                 |
 | Senha RCON             | `random_password` (32, sem especiais), sempre no state; salva em `<provedor>/.secrets/rcon-password` (0400) só com `rcon_enabled` | `rcon.tf` (igual em todos os provedores) |
 
-Fora o bucket, os nomes dos recursos são fixos (ex.: `minecraft-server-key`,
-`minecraft-server-ec2-role`), então cabe **um deploy por conta e região**.
+Cada workspace do Terraform é um deploy independente. No `default` os nomes são os
+originais (ex.: `minecraft-server-key`, `.ssh/minecraft-server-key.pem`). Nos outros, todos
+levam o nome do workspace (ex.: `minecraft-server-<workspace>-key`,
+`.ssh/<workspace>-key.pem`, `.secrets/<workspace>-rcon-password`). Os nomes são montados no
+`locals.tf` (`name_prefix`, `ssh_key_file`, `rcon_password_file`).
 
 ### user_data
 
@@ -211,11 +215,12 @@ Regras:
   setup_scripts = {
     paper-mc = "setup.sh"
     vanilla  = "setup-vanilla.sh"
+    neoforge = "setup-neoforge.sh"
   }
   setup_script = "${path.module}/../scripts/${local.setup_scripts[var.minecraft_server]}"
   ```
 
-- O limite de `user_data` na AWS é 16 KB. O atual tem ~10 KB, porque base64 aumenta o
+- O limite de `user_data` na AWS é 16 KB. O maior (NeoForge) tem ~12,5 KB, porque base64 aumenta o
   tamanho em ~33%. Se crescer demais, use gzip (`base64gzip`) ou mova arquivos para fora.
 
 ### storage.sh
@@ -235,10 +240,10 @@ Todo provedor tem um `storage.sh` na raiz da pasta, com a interface
 | `main.tf`      | `data.aws_ami.ubuntu` (Ubuntu 24.04 da Canonical), `aws_instance`, `aws_ec2_instance_state` |
 | `network.tf`   | `aws_security_group`: 22 e 25565 abertas para `0.0.0.0/0`; 25575 só com `rcon_enabled`    |
 | `iam.tf`       | Role com `s3:ListBucket` no bucket e `s3:GetObject/PutObject/DeleteObject` em `bucket/*`  |
-| `storage.tf`   | `aws_s3_bucket` com `bucket_prefix = "minecraft-server-"` (nome único gerado pela AWS)    |
+| `storage.tf`   | `aws_s3_bucket` com `bucket_prefix = "${local.name_prefix}-"` (nome único gerado pela AWS)    |
 | `ssh.tf`       | `tls_private_key`, `local_sensitive_file` (`.ssh/`), `aws_key_pair`                       |
 | `rcon.tf`      | `random_password`, `local_sensitive_file` (`.secrets/`, só com `rcon_enabled`)            |
-| `outputs.tf`   | `public_ip`, `rcon_password` (`sensitive`)                                                |
+| `outputs.tf`   | `public_ip`, `ssh_command`, `rcon_password` (`sensitive`)                                                |
 | `storage.sh`   | AWS CLI v2 + `aws s3 sync` em `s3://<bucket>/backup/`                                     |
 
 Detalhes da AWS:

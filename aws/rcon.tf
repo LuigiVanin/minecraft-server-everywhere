@@ -11,6 +11,6 @@ resource "local_sensitive_file" "rcon_password" {
   count = var.rcon_enabled ? 1 : 0
 
   content         = random_password.rcon.result
-  filename        = "${path.module}/.secrets/rcon-password"
+  filename        = "${path.module}/.secrets/${local.rcon_password_file}"
   file_permission = "0400"
 }

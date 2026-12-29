@@ -4,7 +4,7 @@ Dois tipos de script rodam dentro da máquina:
 
 | Script                          | Onde fica                        | Depende do provedor? | Escolhido por               |
 | ------------------------------- | -------------------------------- | -------------------- | --------------------------- |
-| Setup (`setup.sh`, `setup-vanilla.sh`) | `scripts/`                | Não                  | variável `minecraft_server` |
+| Setup (`setup.sh`, `setup-vanilla.sh`, `setup-neoforge.sh`) | `scripts/`                | Não                  | variável `minecraft_server` |
 | `storage.sh`                    | `<provedor>/storage.sh`          | Sim                  | pasta do provedor           |
 
 Os dois chegam à máquina pelo `user_data`. Os dois são renderizados pelo `templatefile()`
@@ -31,6 +31,7 @@ de template, o valor do Terraform é substituído sem aviso.
 | ------------------ | -------------------------- | ----------------------------------------------------- |
 | `paper-mc`         | `scripts/setup.sh`         | PaperMC (API Fill v3), com checagem de sha256 do jar  |
 | `vanilla`          | `scripts/setup-vanilla.sh` | Servidor oficial da Mojang (manifesto `piston-meta`)  |
+| `neoforge`         | `scripts/setup-neoforge.sh` | NeoForge (instalador do Maven oficial, com sha256); mods em `/opt/minecraft/mods` |
 
 ### Interface
 
@@ -54,24 +55,24 @@ de template, o valor do Terraform é substituído sem aviso.
 
 | Item                                  | Descrição                                                                 |
 | ------------------------------------- | ------------------------------------------------------------------------- |
-| `/opt/minecraft/server.jar`           | O servidor baixado                                                        |
+| `/opt/minecraft/server.jar`           | O servidor baixado (no NeoForge não existe: o servidor fica em `libraries/`) |
 | `/opt/minecraft/eula.txt`             | `eula=true`                                                               |
 | `/opt/minecraft/server.properties`    | Com `online-mode=false` e o RCON (`enable-rcon`, `rcon.port=25575`, `rcon.password`) garantidos; o resto é preenchido pelo servidor |
-| `/opt/minecraft/start.sh`             | `java <java_mem> -XX:+UseG1GC -jar server.jar nogui`                      |
+| `/opt/minecraft/start.sh`             | `java <java_mem> -XX:+UseG1GC -jar server.jar nogui` (no NeoForge, `@libraries/.../unix_args.txt` no lugar do `-jar`) |
 | `/opt/minecraft/stop.sh`              | Manda `stop` ao console e espera até 180 s o servidor encerrar            |
 | `/opt/minecraft/backup.sh`            | Salva o mundo em disco e chama `storage.sh backup`                        |
 | `/swapfile`                           | Swap de 2G (necessário no `micro`)                                        |
 | `minecraft.service` (systemd)         | Sobe o `start.sh` dentro de um `screen` chamado `minecraft`, usuário `ubuntu` |
 | crontab do `ubuntu`                   | `backup.sh` a cada 30 minutos, log em `/opt/minecraft/logs/backup.log`    |
 
-**Ordem dos passos** (igual nos dois scripts):
+**Ordem dos passos** (igual em todos os scripts):
 
 1. Instala `curl`, `jq` e `screen`.
 2. `storage.sh install`.
 3. Cria o swap.
 4. Resolve a versão (`latest` → número) na API do servidor.
 5. Instala o OpenJDK exigido pela versão.
-6. Baixa o `server.jar` e aceita a EULA.
+6. Baixa o `server.jar` (ou roda o instalador do NeoForge) e aceita a EULA.
 7. `storage.sh restore /opt/minecraft/` (falha tolerada: no primeiro deploy o bucket está vazio).
 8. `configure_properties`: força `online-mode=false` e, com `rcon_enabled`, `enable-rcon=true`,
    `rcon.port=25575` e `rcon.password`; sem ele, `enable-rcon=false`. Isso vem **depois** do

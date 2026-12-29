@@ -7,11 +7,11 @@ resource "tls_private_key" "minecraft_server" {
 
 resource "local_sensitive_file" "minecraft_server_pem" {
   content         = tls_private_key.minecraft_server.private_key_pem
-  filename        = "${path.module}/.ssh/minecraft-server-key.pem"
+  filename        = "${path.module}/.ssh/${local.ssh_key_file}"
   file_permission = "0400"
 }
 
 resource "aws_key_pair" "minecraft_server" {
-  key_name   = "minecraft-server-key"
+  key_name   = "${local.name_prefix}-key"
   public_key = tls_private_key.minecraft_server.public_key_openssh
 }

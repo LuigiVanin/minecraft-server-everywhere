@@ -18,8 +18,8 @@ Veja também:
    repetido em cada pasta. A consistência entre provedores vem de uma **interface comum**
    (mesmas variáveis, mesmo output, mesmo comportamento), descrita em
    [provedores.md](./provedores.md), e não de código compartilhado.
-3. **Scripts de instalação agnósticos.** A instalação do servidor (Java, PaperMC ou
-   vanilla, systemd, backup) fica em `scripts/` e é igual em todos os provedores. A única
+3. **Scripts de instalação agnósticos.** A instalação do servidor (Java, PaperMC,
+   vanilla ou NeoForge, systemd, backup) fica em `scripts/` e é igual em todos os provedores. A única
    parte que depende do provedor, o armazenamento dos backups, fica isolada no
    `storage.sh` de cada pasta de provedor.
 
@@ -31,7 +31,8 @@ minecraft-server-everywhere/
 ├── docs/                    # esta documentação
 ├── scripts/                 # agnósticos de provedor
 │   ├── setup.sh             #   instala o PaperMC     (minecraft_server = "paper-mc")
-│   └── setup-vanilla.sh     #   instala o vanilla     (minecraft_server = "vanilla")
+│   ├── setup-vanilla.sh     #   instala o vanilla     (minecraft_server = "vanilla")
+│   └── setup-neoforge.sh    #   instala o NeoForge    (minecraft_server = "neoforge")
 └── aws/                     # projeto Terraform da AWS
     ├── terraform.tf         #   versão do Terraform e providers exigidos
     ├── providers.tf         #   configuração do provider aws (região, profile, conta)
@@ -43,7 +44,7 @@ minecraft-server-everywhere/
     ├── storage.tf           #   bucket S3 dos backups
     ├── ssh.tf               #   chave SSH gerada no apply
     ├── rcon.tf              #   senha do RCON gerada no apply
-    ├── outputs.tf           #   public_ip, rcon_password
+    ├── outputs.tf           #   public_ip, ssh_command, rcon_password
     ├── storage.sh           #   install | restore | backup no S3 (roda na instância)
     └── .terraform.lock.hcl  #   versões dos providers (versionado)
 ```
@@ -62,11 +63,13 @@ Cada pasta de provedor gera, ao rodar o Terraform:
 | -------------------------- | --------------------------------------------------------- |
 | `.terraform/`              | providers baixados pelo `terraform init`                  |
 | `terraform.tfstate*`       | state local: o registro do que existe na nuvem            |
+| `terraform.tfstate.d/`     | state dos workspaces além do `default`                    |
 | `.ssh/minecraft-server-key.pem` | chave privada para o SSH, gerada no `apply`          |
 | `.secrets/rcon-password`   | senha do RCON, gerada no `apply` (só com `rcon_enabled`)  |
 | `terraform.tfvars`         | (opcional) seus valores para as variáveis                 |
 
-Os quatro primeiros estão no `.gitignore`. **O state é local**: se você apagar o
+Nos outros workspaces, a chave e a senha são `.ssh/<workspace>-key.pem` e
+`.secrets/<workspace>-rcon-password`. Todos, menos o `terraform.tfvars`, estão no `.gitignore`. **O state é local**: se você apagar o
 `terraform.tfstate` com a infraestrutura de pé, o Terraform perde o controle dela e você
 terá que apagar os recursos manualmente no console do provedor.
 
@@ -82,7 +85,7 @@ terraform apply (na pasta do provedor)
      cloud-init (primeiro boot)
   1. write_files: grava em /opt/minecraft/
         storage.sh  ← <provedor>/storage.sh     (renderizado com o nome do bucket)
-        setup.sh    ← scripts/setup.sh ou setup-vanilla.sh
+        setup.sh    ← scripts/setup.sh, setup-vanilla.sh ou setup-neoforge.sh
                                                   (renderizado com memória da JVM e versão)
   2. runcmd: executa /opt/minecraft/setup.sh
         │

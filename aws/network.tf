@@ -1,5 +1,5 @@
 resource "aws_security_group" "minecraft_server" {
-  name = "minecraft-server-security-group"
+  name = "${local.name_prefix}-security-group"
 
   description = "Libera SSH e porta padrao do Minecraft"
 
